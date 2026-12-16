@@ -207,6 +207,7 @@ resource "kubernetes_config_map_v1" "cmp_plugin" {
                   s/\$${REGION}/$${ARGOCD_ENV_REGION}/g;
                   s/\$${PROJECT_ID}/$${ARGOCD_ENV_PROJECT_ID}/g;
                   s/\$${CERTMAP_NAME}/$${ARGOCD_ENV_CERTMAP_NAME}/g;
+                  s/\$${GATEWAY_IP_NAME}/$${ARGOCD_ENV_GATEWAY_IP_NAME}/g;
                 "
     EOT
   }
@@ -336,6 +337,7 @@ resource "kubernetes_secret_v1" "argocd-cluster-k8tre-dev" {
         "external-domain" : var.dns_domain,
         "region" : var.region,
         "project-id" : var.google_project,
+        "gateway-ip-name" : google_compute_global_address.gateway.name,
       },
       length(module.certificate) > 0 ? {
         "certmap-name" : module.certificate[0].certificate_map_name,

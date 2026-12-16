@@ -225,6 +225,15 @@ module "certificate" {
   depends_on = [google_project_service.required_apis]
 }
 
+resource "google_compute_global_address" "gateway" {
+  name         = "${var.name}-gateway-ip"
+  address_type = "EXTERNAL"
+  ip_version   = "IPV4"
+  description  = "Static global external IP (PREMIUM tier) for K8TRE GKE Gateway"
+
+  depends_on = [google_project_service.required_apis]
+}
+
 
 ######################################################################
 # Transparent proxy

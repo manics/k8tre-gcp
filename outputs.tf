@@ -48,6 +48,16 @@ output "certificate_map_name" {
   value       = module.certificate[*].certificate_map_name
 }
 
+output "gateway_ip_name" {
+  description = "GCP global static IP resource name for K8TRE Gateway"
+  value       = google_compute_global_address.gateway.name
+}
+
+output "gateway_ip_address" {
+  description = "GCP global static IP address for K8TRE Gateway"
+  value       = google_compute_global_address.gateway.address
+}
+
 output "proxy_instance_name" {
   description = "Transparent proxy Compute Engine VM instance name if enabled"
   value       = module.transparent-proxy[*].proxy_instance_name
