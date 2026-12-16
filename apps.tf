@@ -16,7 +16,11 @@ data "http" "gateway_api_grpcroute_crd" {
 resource "kubernetes_manifest" "gateway_api_grpcroute_crd" {
   count = (var.deployment_stage >= 2) ? 1 : 0
 
-  manifest = yamldecode(data.http.gateway_api_grpcroute_crd[0].response_body)
+  # Strip the empty 'status' block included in upstream CRD YAML (forbidden by kubernetes_manifest)
+  manifest = {
+    for k, v in yamldecode(data.http.gateway_api_grpcroute_crd[0].response_body) :
+    k => v if k != "status"
+  }
 
   field_manager {
     force_conflicts = true
