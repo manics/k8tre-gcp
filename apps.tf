@@ -5,32 +5,6 @@
 # OSS Cilium CNI (required for CiliumNetworkPolicy / CiliumClusterwideNetworkPolicy CRDs)
 # https://docs.cilium.io/en/stable/installation/k8s-install-helm/
 
-# Gateway API GRPCRoute CRD required by Cilium's Gateway API controller
-# (GKE CHANNEL_STANDARD installs the other required Gateway API CRDs, but not grpcroutes)
-data "http" "gateway_api_grpcroute_crd" {
-  count = (var.deployment_stage >= 2) ? 1 : 0
-
-  url = "https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/standard/gateway.networking.k8s.io_grpcroutes.yaml"
-}
-
-resource "kubernetes_manifest" "gateway_api_grpcroute_crd" {
-  count = (var.deployment_stage >= 2) ? 1 : 0
-
-  # Strip the empty 'status' block included in upstream CRD YAML (forbidden by kubernetes_manifest)
-  manifest = {
-    for k, v in yamldecode(data.http.gateway_api_grpcroute_crd[0].response_body) :
-    k => v if k != "status"
-  }
-
-  field_manager {
-    force_conflicts = true
-  }
-
-  depends_on = [module.k8tre-gke]
-
-  provider = kubernetes.k8tre-dev
-}
-
 resource "helm_release" "cilium" {
   count = (var.deployment_stage >= 2) ? 1 : 0
 
@@ -62,10 +36,9 @@ resource "helm_release" "cilium" {
         # Preserve GKE node iptables hooks (e.g. gke-metadata-server / Workload Identity)
         hostLegacyRouting = true
       }
-      # Cilium manages internal-gateway (NodePort); GKE's native Gateway controller
-      # manages external-gateway (gke-l7-global-external-managed)
+      # GKE's native Gateway API controller manages internal-gateway (gke-l7-global-external-managed)
       gatewayAPI = {
-        enabled = true
+        enabled = false
       }
       rollOutCiliumPods = true
       operator = {
@@ -79,7 +52,7 @@ resource "helm_release" "cilium" {
     })
   ]
 
-  depends_on = [module.k8tre-gke, kubernetes_manifest.gateway_api_grpcroute_crd]
+  depends_on = [module.k8tre-gke]
 
   provider = helm.k8tre-dev
 }
