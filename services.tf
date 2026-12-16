@@ -234,6 +234,41 @@ resource "google_compute_global_address" "gateway" {
   depends_on = [google_project_service.required_apis]
 }
 
+resource "google_compute_security_policy" "gateway_allowlist" {
+  name        = "${var.name}-gateway-allowlist"
+  description = "Cloud Armor IP allowlist for K8TRE GKE Gateway"
+  type        = "CLOUD_ARMOR"
+
+  dynamic "rule" {
+    for_each = chunklist(local.allow_ips, 10)
+    content {
+      action      = "allow"
+      priority    = 1000 + rule.key
+      description = "Allow configured CIDRs (batch ${rule.key + 1})"
+      match {
+        versioned_expr = "SRC_IPS_V1"
+        config {
+          src_ip_ranges = rule.value
+        }
+      }
+    }
+  }
+
+  rule {
+    action      = "deny(403)"
+    priority    = 2147483647
+    description = "Default deny all"
+    match {
+      versioned_expr = "SRC_IPS_V1"
+      config {
+        src_ip_ranges = ["*"]
+      }
+    }
+  }
+
+  depends_on = [google_project_service.required_apis]
+}
+
 
 ######################################################################
 # Transparent proxy

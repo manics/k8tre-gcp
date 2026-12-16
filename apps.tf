@@ -31,9 +31,15 @@ resource "helm_release" "cilium" {
         mode = "kubernetes"
       }
       ipv4NativeRoutingCIDR = local.gke_pods_cidr
-      # GKE's native Gateway API controller manages gke-l7-global-external-managed
+      kubeProxyReplacement  = true
+      bpf = {
+        # Preserve GKE node iptables hooks (e.g. gke-metadata-server / Workload Identity)
+        hostLegacyRouting = true
+      }
+      # Cilium manages internal-gateway (NodePort); GKE's native Gateway controller
+      # manages external-gateway (gke-l7-global-external-managed)
       gatewayAPI = {
-        enabled = false
+        enabled = true
       }
       hubble = {
         relay = {
@@ -208,6 +214,7 @@ resource "kubernetes_config_map_v1" "cmp_plugin" {
                   s/\$${PROJECT_ID}/$${ARGOCD_ENV_PROJECT_ID}/g;
                   s/\$${CERTMAP_NAME}/$${ARGOCD_ENV_CERTMAP_NAME}/g;
                   s/\$${GATEWAY_IP_NAME}/$${ARGOCD_ENV_GATEWAY_IP_NAME}/g;
+                  s/\$${SECURITY_POLICY_NAME}/$${ARGOCD_ENV_SECURITY_POLICY_NAME}/g;
                 "
     EOT
   }
@@ -338,6 +345,7 @@ resource "kubernetes_secret_v1" "argocd-cluster-k8tre-dev" {
         "region" : var.region,
         "project-id" : var.google_project,
         "gateway-ip-name" : google_compute_global_address.gateway.name,
+        "security-policy-name" : google_compute_security_policy.gateway_allowlist.name,
       },
       length(module.certificate) > 0 ? {
         "certmap-name" : module.certificate[0].certificate_map_name,

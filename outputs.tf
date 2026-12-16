@@ -58,6 +58,11 @@ output "gateway_ip_address" {
   value       = google_compute_global_address.gateway.address
 }
 
+output "gateway_security_policy_name" {
+  description = "Cloud Armor security policy name restricting access to K8TRE Gateway"
+  value       = google_compute_security_policy.gateway_allowlist.name
+}
+
 output "proxy_instance_name" {
   description = "Transparent proxy Compute Engine VM instance name if enabled"
   value       = module.transparent-proxy[*].proxy_instance_name
