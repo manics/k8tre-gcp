@@ -3,7 +3,6 @@
 
 locals {
   required_gcp_apis = toset(concat([
-    "certificatemanager.googleapis.com",
     "cloudkms.googleapis.com",
     "compute.googleapis.com",
     "container.googleapis.com",
@@ -15,7 +14,11 @@ locals {
     "secretmanager.googleapis.com",
     "storage.googleapis.com",
     "sts.googleapis.com",
-  ], var.enable_filestore_rwx ? ["file.googleapis.com"] : []))
+    ],
+    var.enable_filestore_rwx ? ["file.googleapis.com"] : [],
+    var.gateway_tls_mode == "lego" ? [
+      "publicca.googleapis.com",
+  ] : []))
 }
 
 resource "google_project_service" "required_apis" {
@@ -25,6 +28,7 @@ resource "google_project_service" "required_apis" {
 }
 
 data "google_project" "current" {
+  project_id = var.google_project
   depends_on = [google_project_service.required_apis]
 }
 
@@ -78,7 +82,7 @@ resource "google_kms_crypto_key_iam_member" "filestore_service_agent" {
 # Bucket for study data (GCS)
 
 resource "google_storage_bucket" "studydata" {
-  name                        = "${var.name}-studydata-${data.google_project.current.name}"
+  name                        = "${var.name}-studydata-${data.google_project.current.project_id}"
   location                    = var.region
   force_destroy               = false
   public_access_prevention    = "enforced"
@@ -96,7 +100,7 @@ resource "google_storage_bucket" "studydata" {
 # Bucket for storing configuration
 
 resource "google_storage_bucket" "services_config" {
-  name                        = "${var.name}-config-${data.google_project.current.name}"
+  name                        = "${var.name}-config-${data.google_project.current.project_id}"
   location                    = var.region
   force_destroy               = true
   public_access_prevention    = "enforced"
@@ -210,17 +214,47 @@ module "dnsresolver" {
 
 
 ######################################################################
-# Certificate
+# Gateway TLS Certificate (GCP Secret Manager -> ExternalSecret)
 
 module "certificate" {
-  count = var.request_certificate == "none" ? 0 : 1
-
   source = "./certificate"
 
-  domain_name               = "*.${var.dns_domain}"
-  subject_alternative_names = [var.dns_domain]
+  project_id  = var.google_project
+  dns_domain  = var.dns_domain
+  mode        = var.gateway_tls_mode
+  acme_server = var.lego_acme_server
 
-  request_gcp_certificate = var.request_certificate == "gcp" ? true : false
+  # Wait for GKE Workload Identity Pool creation before binding direct KSA IAM principals
+  depends_on = [google_project_service.required_apis, module.k8tre-argocd-gke]
+}
+
+######################################################################
+# Gateway Static External IP (Regional STANDARD tier)
+# Protected with prevent_destroy so `tofu destroy` cannot accidentally release the IP.
+#
+# To destroy and redeploy everything else while keeping this IP:
+#   1. Remove the IP from state before destroying:
+#        tofu state rm google_compute_address.gateway
+#   2. Destroy the rest of the infrastructure:
+#        tofu destroy
+#   3. Re-import the existing IP before re-applying (either uncomment the `import`
+#      block below or run `tofu import`):
+#        tofu import google_compute_address.gateway projects/<PROJECT_ID>/regions/<REGION>/addresses/<NAME>-gateway-ip
+#
+# import {
+#   to = google_compute_address.gateway
+#   id = "projects/${var.google_project}/regions/${var.region}/addresses/${var.name}-gateway-ip"
+# }
+resource "google_compute_address" "gateway" {
+  name         = "${var.name}-gateway-ip"
+  region       = var.region
+  address_type = "EXTERNAL"
+  network_tier = "STANDARD"
+  description  = "Static regional external IP (STANDARD tier) for K8TRE Cilium Gateway"
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   depends_on = [google_project_service.required_apis]
 }

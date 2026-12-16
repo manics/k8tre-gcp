@@ -6,10 +6,14 @@ terraform {
     }
   }
 
-  required_version = ">= 1.15.0"
+  required_version = ">= 1.13.0"
 }
 
-data "google_project" "current" {}
+data "google_client_config" "default" {}
+
+data "google_project" "current" {
+  project_id = data.google_client_config.default.project
+}
 
 locals {
   # Google Cloud Identity-Aware Proxy (IAP) TCP forwarding IP range
@@ -35,13 +39,13 @@ resource "google_storage_bucket_iam_member" "proxy_gcs_read" {
 }
 
 resource "google_project_iam_member" "proxy_log_writer" {
-  project = data.google_project.current.name
+  project = data.google_project.current.project_id
   role    = "roles/logging.logWriter"
   member  = "serviceAccount:${google_service_account.transparent_proxy.email}"
 }
 
 resource "google_project_iam_member" "proxy_metric_writer" {
-  project = data.google_project.current.name
+  project = data.google_project.current.project_id
   role    = "roles/monitoring.metricWriter"
   member  = "serviceAccount:${google_service_account.transparent_proxy.email}"
 }
@@ -146,7 +150,7 @@ resource "google_logging_metric" "transparent_proxy_denied" {
   # - HTTPS: NONE_NONE/000 (TLS handshake terminated on SNI mismatch)
   filter = <<-EOT
     resource.type="gce_instance"
-    logName="projects/${data.google_project.current.name}/logs/squid_blocked"
+    logName="projects/${data.google_project.current.project_id}/logs/squid_blocked"
     (textPayload:"TCP_DENIED" OR textPayload:"NONE_NONE")
   EOT
 

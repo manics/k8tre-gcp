@@ -5,6 +5,32 @@
 # OSS Cilium CNI (required for CiliumNetworkPolicy / CiliumClusterwideNetworkPolicy CRDs)
 # https://docs.cilium.io/en/stable/installation/k8s-install-helm/
 
+# Gateway API GRPCRoute CRD required by Cilium's Gateway API controller
+# (GKE CHANNEL_STANDARD installs the other required Gateway API CRDs, but not grpcroutes)
+data "http" "gateway_api_grpcroute_crd" {
+  count = (var.deployment_stage >= 2) ? 1 : 0
+
+  url = "https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/standard/gateway.networking.k8s.io_grpcroutes.yaml"
+}
+
+resource "kubernetes_manifest" "gateway_api_grpcroute_crd" {
+  count = (var.deployment_stage >= 2) ? 1 : 0
+
+  # Strip the empty 'status' block included in upstream CRD YAML (forbidden by kubernetes_manifest)
+  manifest = {
+    for k, v in yamldecode(data.http.gateway_api_grpcroute_crd[0].response_body) :
+    k => v if k != "status"
+  }
+
+  field_manager {
+    force_conflicts = true
+  }
+
+  depends_on = [module.k8tre-gke]
+
+  provider = kubernetes.k8tre-dev
+}
+
 resource "helm_release" "cilium" {
   count = (var.deployment_stage >= 2) ? 1 : 0
 
@@ -31,9 +57,19 @@ resource "helm_release" "cilium" {
         mode = "kubernetes"
       }
       ipv4NativeRoutingCIDR = local.gke_pods_cidr
-      # GKE's native Gateway API controller manages gke-l7-global-external-managed
+      kubeProxyReplacement  = true
+      bpf = {
+        # Preserve GKE node iptables hooks (e.g. gke-metadata-server / Workload Identity)
+        hostLegacyRouting = true
+      }
+      # Cilium manages internal-gateway (VPC-internal LB); GKE's native Gateway controller
+      # manages external-gateway (gke-l7-global-external-managed)
       gatewayAPI = {
-        enabled = false
+        enabled = true
+      }
+      rollOutCiliumPods = true
+      operator = {
+        rollOutPods = true
       }
       hubble = {
         relay = {
@@ -43,7 +79,7 @@ resource "helm_release" "cilium" {
     })
   ]
 
-  depends_on = [module.k8tre-gke]
+  depends_on = [module.k8tre-gke, kubernetes_manifest.gateway_api_grpcroute_crd]
 
   provider = helm.k8tre-dev
 }
@@ -52,7 +88,7 @@ resource "helm_release" "cilium" {
 ######################################################################
 # Standard storage classes required by K8TRE
 #
-# - rwo-default: ReadWriteOnce backed by GCE Persistent Disk (pd-balanced, CMEK encrypted)
+# - rwo-default: ReadWriteOnce backed by GCE Persistent Disk (var.rwo_disk_type, CMEK encrypted)
 # - rwx-default: ReadWriteMany with two configurable options:
 #     1. Default (enable_filestore_rwx = false): Cheap in-cluster NFS server + dynamic
 #        provisioner backed by a GCE Persistent Disk (rwo-default), suitable for dev
@@ -73,7 +109,7 @@ resource "kubernetes_storage_class_v1" "rwo-default" {
   storage_provisioner = "pd.csi.storage.gke.io"
   reclaim_policy      = "Delete"
   parameters = {
-    type                    = "pd-balanced"
+    type                    = var.rwo_disk_type
     disk-encryption-kms-key = google_kms_crypto_key.default-storage.id
   }
   volume_binding_mode    = "WaitForFirstConsumer"
@@ -206,7 +242,8 @@ resource "kubernetes_config_map_v1" "cmp_plugin" {
                   s/\$${CLUSTER_NAME}/$${ARGOCD_ENV_CLUSTER_NAME}/g;
                   s/\$${REGION}/$${ARGOCD_ENV_REGION}/g;
                   s/\$${PROJECT_ID}/$${ARGOCD_ENV_PROJECT_ID}/g;
-                  s/\$${CERTMAP_NAME}/$${ARGOCD_ENV_CERTMAP_NAME}/g;
+                  s/\$${GATEWAY_IP_NAME}/$${ARGOCD_ENV_GATEWAY_IP_NAME}/g;
+                  s|\$${GATEWAY_ALLOWED_CIDRS}|$${ARGOCD_ENV_GATEWAY_ALLOWED_CIDRS}|g;
                 "
     EOT
   }
@@ -265,6 +302,11 @@ resource "helm_release" "argocd" {
         }
       }
       repoServer = {
+        # Default timeoutSeconds (1s) can trip during initial multi-app kustomize/helm fan-out
+        livenessProbe = {
+          timeoutSeconds   = 5
+          failureThreshold = 6
+        }
         volumes = [
           {
             name = "cmp-plugin"
@@ -336,12 +378,13 @@ resource "kubernetes_secret_v1" "argocd-cluster-k8tre-dev" {
         "external-domain" : var.dns_domain,
         "region" : var.region,
         "project-id" : var.google_project,
+        "gateway-ip-name" : google_compute_address.gateway.name,
       },
-      length(module.certificate) > 0 ? {
-        "certmap-name" : module.certificate[0].certificate_map_name,
-      } : {},
       var.k8tre_cluster_label_overrides,
     )
+    annotations = {
+      "gateway-allowed-cidrs" = "[${join(",", local.allow_ips)}]"
+    }
   }
   data = {
     config = jsonencode({
@@ -397,6 +440,132 @@ resource "kubernetes_manifest" "additional-argocd-app" {
   manifest = yamldecode(file(each.value))
 
   depends_on = [helm_release.argocd]
+
+  provider = kubernetes.k8tre-dev-argocd
+}
+
+
+######################################################################
+# Gateway TLS Certificate Sync CronJob on k8tre-dev-argocd
+# Runs lego (Google Trust Services DNS-PERSIST-01) and uploads {"tls.crt","tls.key"}
+# to GCP Secret Manager ("gateway-tls") using direct KSA Workload Identity Federation.
+
+resource "kubernetes_namespace_v1" "cert_sync" {
+  count = (var.deployment_stage >= 2 && var.gateway_tls_mode == "lego") ? 1 : 0
+
+  metadata {
+    name = module.certificate.k8s_namespace
+  }
+
+  provider = kubernetes.k8tre-dev-argocd
+}
+
+resource "kubernetes_service_account_v1" "lego_cert_sync" {
+  count = (var.deployment_stage >= 2 && var.gateway_tls_mode == "lego") ? 1 : 0
+
+  metadata {
+    name      = module.certificate.k8s_service_account
+    namespace = kubernetes_namespace_v1.cert_sync[0].metadata[0].name
+  }
+
+  provider = kubernetes.k8tre-dev-argocd
+}
+
+resource "kubernetes_cron_job_v1" "lego_cert_sync" {
+  count = (var.deployment_stage >= 2 && var.gateway_tls_mode == "lego") ? 1 : 0
+
+  metadata {
+    name      = "lego-cert-sync"
+    namespace = kubernetes_namespace_v1.cert_sync[0].metadata[0].name
+  }
+
+  spec {
+    schedule                      = "0 3 * * 1"
+    concurrency_policy            = "Forbid"
+    successful_jobs_history_limit = 3
+    failed_jobs_history_limit     = 3
+
+    job_template {
+      metadata {
+        labels = {
+          app = "lego-cert-sync"
+        }
+      }
+
+      spec {
+        backoff_limit           = 1
+        active_deadline_seconds = 300
+
+        template {
+          metadata {
+            labels = {
+              app = "lego-cert-sync"
+            }
+          }
+
+          spec {
+            service_account_name = kubernetes_service_account_v1.lego_cert_sync[0].metadata[0].name
+            restart_policy       = "Never"
+
+            container {
+              name  = "lego-cert-sync"
+              image = var.lego_cert_sync_image
+
+              env {
+                name  = "GCP_PROJECT"
+                value = var.google_project
+              }
+              env {
+                name  = "DOMAIN"
+                value = var.dns_domain
+              }
+              env {
+                name  = "ACME_EMAIL"
+                value = var.lego_acme_email
+              }
+              env {
+                name  = "ACME_SERVER"
+                value = var.lego_acme_server
+              }
+              env {
+                name  = "TLS_SECRET_ID"
+                value = module.certificate.tls_secret_id
+              }
+              env {
+                name  = "ACCOUNT_SECRET_ID"
+                value = module.certificate.acme_account_secret_id
+              }
+              env {
+                name  = "RENEW_DAYS"
+                value = "30"
+              }
+
+              resources {
+                requests = {
+                  cpu    = "100m"
+                  memory = "128Mi"
+                }
+                limits = {
+                  cpu    = "500m"
+                  memory = "512Mi"
+                }
+              }
+
+              security_context {
+                run_as_non_root            = true
+                allow_privilege_escalation = false
+                capabilities {
+                  drop = ["ALL"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [module.certificate]
 
   provider = kubernetes.k8tre-dev-argocd
 }

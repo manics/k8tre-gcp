@@ -8,14 +8,14 @@ variable "region" {
 
 variable "google_project" {
   type        = string
-  description = "GCP project"
+  description = "GCP project ID"
 }
 
-variable "bucket_name" {
+variable "tfstate_bucket" {
   type = string
   # Generate a random bucket name, e.g. `openssl rand -hex 8`
   default     = "k8tre-tfstate-0123456789abcdef"
-  description = "Bucket name for storing Terraform state"
+  description = "GCS bucket name for storing OpenTofu/Terraform state"
 }
 
 terraform {
@@ -25,7 +25,7 @@ terraform {
       version = "~> 8.10"
     }
   }
-  required_version = ">= 1.15.0"
+  required_version = ">= 1.13.0"
 }
 
 # Configure the GCP Provider
@@ -38,7 +38,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "bucket" {
-  name                        = var.bucket_name
+  name                        = var.tfstate_bucket
   location                    = var.region
   force_destroy               = false
   public_access_prevention    = "enforced"

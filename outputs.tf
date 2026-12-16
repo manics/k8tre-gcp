@@ -38,14 +38,24 @@ output "gcs_fuse_service_account_email" {
   value       = module.k8tre-gke.gcs_fuse_service_account_email
 }
 
-output "dns_validation_records" {
-  description = "DNS validation records to be created for GCP Certificate Manager certificate"
-  value       = module.certificate[*].dns_validation_records
+output "gateway_ip_name" {
+  description = "GCP regional static IP resource name (STANDARD tier) for K8TRE Cilium Gateway"
+  value       = google_compute_address.gateway.name
 }
 
-output "certificate_map_name" {
-  description = "GCP Certificate Manager certificate map name"
-  value       = module.certificate[*].certificate_map_name
+output "gateway_ip_address" {
+  description = "GCP regional static IP address (STANDARD tier) for K8TRE Cilium Gateway"
+  value       = google_compute_address.gateway.address
+}
+
+output "gateway_tls_secret_id" {
+  description = "GCP Secret Manager secret ID storing the gateway TLS certificate and key"
+  value       = module.certificate.tls_secret_id
+}
+
+output "lego_cert_sync_command" {
+  description = "Command to manually trigger the lego DNS-PERSIST-01 CronJob on k8tre-dev-argocd (null when gateway_tls_mode = 'selfsigned')"
+  value       = var.gateway_tls_mode == "lego" ? "kubectl create job -n ${module.certificate.k8s_namespace} --from=cronjob/lego-cert-sync lego-cert-sync-manual" : null
 }
 
 output "proxy_instance_name" {

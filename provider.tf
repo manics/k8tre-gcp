@@ -21,13 +21,14 @@ terraform {
     }
   }
 
-  required_version = ">= 1.15.0"
+  required_version = ">= 1.13.0"
 
-  # Bootstrapping: Create the bucket using the ./bootstrap directory
-  # Must match google_storage_bucket.bucket in bootstrap/backend.tf
+  # Bootstrapping: Create the bucket using the ./bootstrap directory.
+  # Variables in backend blocks are supported by OpenTofu >= 1.8 (pass -var-file=overrides.tfvars to `tofu init`).
+  # If using HashiCorp Terraform instead of OpenTofu, replace these with hard-coded strings or use `-backend-config`.
   backend "gcs" {
-    bucket = "k8tre-tfstate-0123456789abcdef"
-    prefix = "tfstate/dev/k8tre-dev"
+    bucket = var.tfstate_bucket
+    prefix = "tfstate/dev/${var.name}"
   }
 }
 

@@ -28,4 +28,6 @@ resource "google_service_account_iam_binding" "gcs_fuse_workload_identity" {
   members = [
     "serviceAccount:${data.google_project.current.project_id}.svc.id.goog[kube-system/gcs-fuse-csi-driver-sa]",
   ]
+
+  depends_on = [google_container_cluster.primary]
 }

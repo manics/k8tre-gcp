@@ -11,103 +11,135 @@ terraform {
     }
   }
 
-  required_version = ">= 1.15.0"
+  required_version = ">= 1.13.0"
+}
+
+data "google_project" "current" {
+  project_id = var.project_id
 }
 
 locals {
-  request_gcp_certificate = var.request_gcp_certificate ? 1 : 0
-  create_self_signed_cert = var.request_gcp_certificate ? 0 : 1
-
-  cert_name   = replace(replace(var.domain_name, "*.", "wildcard-"), ".", "-")
-  all_domains = distinct(concat([var.domain_name], var.subject_alternative_names))
-
-  # A single DnsAuthorization for "example.org" covers both "example.org" and "*.example.org"
-  auth_domains = toset(var.request_gcp_certificate ? [
-    for domain in local.all_domains : trimprefix(domain, "*.")
-  ] : [])
-
-  certificate_id = var.request_gcp_certificate ? google_certificate_manager_certificate.certificate[0].id : google_certificate_manager_certificate.self_signed_cert[0].id
+  is_selfsigned     = var.mode == "selfsigned" ? 1 : 0
+  is_lego           = var.mode == "lego" ? 1 : 0
+  account_secret_id = "${var.tls_secret_id}-acme-account-${var.acme_server}"
+  ksa_principal     = "principal://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${var.project_id}.svc.id.goog/subject/ns/${var.k8s_namespace}/sa/${var.k8s_service_account}"
 }
-
 
 ######################################################################
-# Self signed certificate
+# Gateway TLS Secret (GCP Secret Manager)
+# Synced into GKE gateway/gw-tls and cert-manager/gateway-tls-ca via ExternalSecret.
 
-resource "tls_private_key" "self_signed_cert_key" {
-  count = local.create_self_signed_cert
+resource "google_secret_manager_secret" "gateway_tls" {
+  secret_id = var.tls_secret_id
 
-  algorithm = "RSA"
+  replication {
+    auto {}
+  }
+
+  labels = {
+    managed-by = "k8tre-gcp"
+    component  = "gateway-tls"
+  }
 }
 
-resource "tls_self_signed_cert" "self_signed_cert" {
-  count = local.create_self_signed_cert
+######################################################################
+# Mode 1: Self-signed wildcard certificate (dev / nip.io)
 
-  private_key_pem = tls_private_key.self_signed_cert_key[0].private_key_pem
+resource "tls_private_key" "selfsigned" {
+  count       = local.is_selfsigned
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
+}
 
-  # One month, renew with 10 days to go
+resource "tls_self_signed_cert" "selfsigned" {
+  count           = local.is_selfsigned
+  private_key_pem = tls_private_key.selfsigned[0].private_key_pem
+
+  # Mark as CA so trust-manager / OpenSSL 3 accepts it in k8tre-ca-bundle
+  is_ca_certificate = true
+
   early_renewal_hours   = 240
   validity_period_hours = 750
 
   subject {
-    common_name  = var.domain_name
+    common_name  = "*.${var.dns_domain}"
     organization = var.organisation
   }
 
-  dns_names = local.all_domains
+  dns_names = ["*.${var.dns_domain}", var.dns_domain]
 
-  allowed_uses = ["key_encipherment", "digital_signature", "server_auth"]
+  allowed_uses = [
+    "cert_signing",
+    "key_encipherment",
+    "digital_signature",
+    "server_auth",
+  ]
 }
 
-resource "google_certificate_manager_certificate" "self_signed_cert" {
-  count       = local.create_self_signed_cert
-  name        = local.cert_name
-  description = "Self signed certificate for ${var.domain_name}"
-  scope       = "DEFAULT"
+resource "google_secret_manager_secret_version" "selfsigned" {
+  count  = local.is_selfsigned
+  secret = google_secret_manager_secret.gateway_tls.id
 
-  self_managed {
-    pem_certificate = tls_self_signed_cert.self_signed_cert[0].cert_pem
-    pem_private_key = tls_private_key.self_signed_cert_key[0].private_key_pem
+  secret_data = jsonencode({
+    "tls.crt" = tls_self_signed_cert.selfsigned[0].cert_pem
+    "tls.key" = tls_private_key.selfsigned[0].private_key_pem
+    "ca.crt"  = tls_self_signed_cert.selfsigned[0].cert_pem
+  })
+}
+
+######################################################################
+# Mode 2: Google Trust Services ACME DNS-PERSIST-01 via CronJob on k8tre-dev-argocd
+# Uses direct Kubernetes ServiceAccount IAM bindings via GKE Workload Identity Federation.
+
+resource "google_secret_manager_secret" "acme_account" {
+  count     = local.is_lego
+  secret_id = local.account_secret_id
+
+  replication {
+    auto {}
+  }
+
+  labels = {
+    managed-by = "k8tre-gcp"
+    component  = "lego-cert-sync"
   }
 }
 
-
-######################################################################
-# Request GCP Managed Certificate (with DNS Authorization for wildcards)
-
-resource "google_certificate_manager_dns_authorization" "auth" {
-  for_each    = local.auth_domains
-  name        = "${replace(each.value, ".", "-")}-dns-auth"
-  description = "DNS authorization for ${each.value}"
-  domain      = each.value
+resource "google_project_iam_member" "lego_sync_publicca" {
+  count   = local.is_lego
+  project = var.project_id
+  role    = "roles/publicca.externalAccountKeyCreator"
+  member  = local.ksa_principal
 }
 
-resource "google_certificate_manager_certificate" "certificate" {
-  count       = local.request_gcp_certificate
-  name        = local.cert_name
-  description = "Managed certificate for ${var.domain_name}"
-  scope       = "DEFAULT"
-
-  managed {
-    domains            = local.all_domains
-    dns_authorizations = [for auth in google_certificate_manager_dns_authorization.auth : auth.id]
-  }
+resource "google_secret_manager_secret_iam_member" "tls_accessor" {
+  count     = local.is_lego
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.gateway_tls.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = local.ksa_principal
 }
 
-
-######################################################################
-# Certificate Map for GKE Gateway / GCP Load Balancers
-
-resource "google_certificate_manager_certificate_map" "map" {
-  name        = "${local.cert_name}-map"
-  description = "Certificate map for ${var.domain_name}"
+resource "google_secret_manager_secret_iam_member" "tls_writer" {
+  count     = local.is_lego
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.gateway_tls.secret_id
+  role      = "roles/secretmanager.secretVersionAdder"
+  member    = local.ksa_principal
 }
 
-resource "google_certificate_manager_certificate_map_entry" "entry" {
-  for_each = toset(local.all_domains)
+resource "google_secret_manager_secret_iam_member" "account_accessor" {
+  count     = local.is_lego
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.acme_account[0].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = local.ksa_principal
+}
 
-  name         = replace(replace(each.value, "*.", "wildcard-"), ".", "-")
-  description  = "Certificate map entry for ${each.value}"
-  map          = google_certificate_manager_certificate_map.map.name
-  certificates = [local.certificate_id]
-  hostname     = each.value
+resource "google_secret_manager_secret_iam_member" "account_writer" {
+  count     = local.is_lego
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.acme_account[0].secret_id
+  role      = "roles/secretmanager.secretVersionAdder"
+  member    = local.ksa_principal
 }

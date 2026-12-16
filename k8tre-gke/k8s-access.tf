@@ -9,7 +9,7 @@ resource "google_service_account" "node_sa" {
 }
 
 resource "google_project_iam_member" "node_sa_default" {
-  project = data.google_project.current.name
+  project = data.google_project.current.project_id
   role    = "roles/container.defaultNodeServiceAccount"
   member  = "serviceAccount:${google_service_account.node_sa.email}"
 }
@@ -63,14 +63,14 @@ resource "google_service_account" "gke_access" {
 }
 
 resource "google_project_iam_member" "gke_admin" {
-  project = data.google_project.current.name
+  project = data.google_project.current.project_id
   role    = "roles/container.admin"
   member  = "serviceAccount:${google_service_account.gke_access.email}"
 }
 
 resource "google_project_iam_member" "additional_admins" {
   for_each = var.additional_admin_principals
-  project  = data.google_project.current.name
+  project  = data.google_project.current.project_id
   role     = "roles/container.admin"
   member   = each.value
 }
@@ -87,7 +87,7 @@ resource "google_service_account" "argocd_sa" {
 
 resource "google_project_iam_member" "argocd_gke_admin" {
   count   = var.argocd_create_role ? 1 : 0
-  project = data.google_project.current.name
+  project = data.google_project.current.project_id
   role    = "roles/container.admin"
   member  = "serviceAccount:${google_service_account.argocd_sa[0].email}"
 }

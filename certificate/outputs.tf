@@ -1,21 +1,19 @@
-output "dns_validation_records" {
-  description = "DNS validation records to be created for GCP Certificate Manager DNS authorization"
-  value = {
-    for domain, auth in google_certificate_manager_dns_authorization.auth :
-    domain => {
-      name   = auth.dns_resource_record[0].name
-      record = auth.dns_resource_record[0].data
-      type   = auth.dns_resource_record[0].type
-    }
-  }
+output "tls_secret_id" {
+  description = "GCP Secret Manager secret ID storing the gateway TLS certificate and key"
+  value       = google_secret_manager_secret.gateway_tls.secret_id
 }
 
-output "certificate_id" {
-  description = "GCP Certificate Manager certificate ID"
-  value       = local.certificate_id
+output "acme_account_secret_id" {
+  description = "GCP Secret Manager secret ID storing the persisted ACME account (null when mode = 'selfsigned')"
+  value       = var.mode == "lego" ? google_secret_manager_secret.acme_account[0].secret_id : null
 }
 
-output "certificate_map_name" {
-  description = "GCP Certificate Manager certificate map name (for GKE Gateway networking.gke.io/certmap annotation)"
-  value       = google_certificate_manager_certificate_map.map.name
+output "k8s_namespace" {
+  description = "Kubernetes namespace for the lego certificate sync CronJob"
+  value       = var.k8s_namespace
+}
+
+output "k8s_service_account" {
+  description = "Kubernetes ServiceAccount name for the lego certificate sync CronJob"
+  value       = var.k8s_service_account
 }

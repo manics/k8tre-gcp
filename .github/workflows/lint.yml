@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     env:
-      TERRAFORM_VERSION: 1.15.6
+      OPENTOFU_VERSION: 1.13.13
       TERRAFORM_DOCS_VERSION: 0.24.0
       TFLINT_VERSION: 0.63.1
 
@@ -26,10 +26,10 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - name: Install OpenTofu
+        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
         with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
 
       - name: Setup TFLint
         uses: terraform-linters/setup-tflint@b480b8fcdaa6f2c577f8e4fa799e89e756bb7c93 # v6.2.2
@@ -47,7 +47,7 @@ jobs:
       - name: Run prek (pre-commit)
         uses: j178/prek-action@e98a699c41eb69ab013a45817a0406469a748f8d # v2.0.5
 
-      - name: Validate Terraform
+      - name: Validate OpenTofu
         run: |
-          terraform init -backend=false
-          terraform validate
+          tofu init -backend=false
+          tofu validate

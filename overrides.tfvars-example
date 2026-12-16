@@ -1,7 +1,10 @@
 # k8tre-infrastructure-gcp/
-# terraform apply -var-file=overrides.tfvars
+# tofu init -var-file=overrides.tfvars
+# tofu apply -var-file=overrides.tfvars
 
 google_project = "exampleproject"
+# Generate a globally unique bucket name, e.g. k8tre-tfstate-$(openssl rand -hex 8)
+tfstate_bucket = "k8tre-tfstate-0123456789abcdef"
 
 region     = "europe-west2"
 zone       = "europe-west2-a"
@@ -11,8 +14,13 @@ allowed_cidrs = [
   "192.0.2.0/24",
 ]
 
-dns_domain          = "k8tre-dev-gke.example.org"
-request_certificate = "gcp"
+dns_domain = "k8tre-dev-gke.example.org"
+
+# Gateway TLS mode: "selfsigned" (default, for dev/nip.io) or "lego" (Google Trust Services DNS-PERSIST-01)
+gateway_tls_mode = "lego"
+lego_acme_email  = "admin@example.org"
+# Use "googletrust-staging" for initial testing, then switch to "googletrust" for production
+lego_acme_server = "googletrust-staging"
 
 # Set to true for large-scale production deployments using GCP Filestore CSI
 # dynamic provisioning (defaults to false, which uses an in-cluster NFS server

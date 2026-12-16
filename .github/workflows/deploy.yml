@@ -37,10 +37,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - name: Install OpenTofu
+        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
         with:
-          terraform_version: "1.15.6"
+          tofu_version: "1.13.13"
 
       - name: Authenticate to Google Cloud via Workload Identity Federation
         uses: google-github-actions/auth@6fc4af4b145ae7821d527454aa9bd537d1f2dc5f # v2.1.7
@@ -48,15 +48,15 @@ jobs:
           workload_identity_provider: "projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.GITHUB_OIDC_POOL }}/providers/github-provider"
           service_account: "${{ env.GITHUB_OIDC_SERVICE_ACCOUNT }}"
 
-      - name: Initialise Terraform
+      - name: Initialise OpenTofu
         run: |
-          terraform init
-          terraform validate
+          tofu init
+          tofu validate
 
       - name: Deploy
         run: |
           if [ "${GITHUB_REF}" == main ]; then
-            terraform $TERRAFORM_DEPLOY_COMMAND
+            tofu $TERRAFORM_DEPLOY_COMMAND
           else
-            terraform plan
+            tofu plan
           fi

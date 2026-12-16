@@ -4,10 +4,10 @@ data "http" "myip" {
 }
 
 locals {
-  allow_ips = [
+  allow_ips = distinct([
     for ip in var.allowed_cidrs :
     replace(ip, "/^myip$/", "${chomp(data.http.myip.response_body)}/32")
-  ]
+  ])
 
   gke_pods_cidr        = "10.1.0.0/16"
   gke_services_cidr    = "10.2.0.0/20"

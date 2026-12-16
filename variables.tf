@@ -23,7 +23,14 @@ variable "name" {
 
 variable "google_project" {
   type        = string
-  description = "GCP project"
+  description = "GCP project ID"
+}
+
+variable "tfstate_bucket" {
+  type = string
+  # Generate a unique bucket name, e.g. `k8tre-tfstate-$(openssl rand -hex 8)`
+  default     = "k8tre-tfstate-0123456789abcdef"
+  description = "GCS bucket name for storing OpenTofu/Terraform state"
 }
 
 variable "region" {
@@ -86,6 +93,16 @@ variable "enable_github_oidc" {
   default     = false
 }
 
+variable "rwo_disk_type" {
+  type        = string
+  default     = "pd-balanced"
+  description = "GCE Persistent Disk type for the rwo-default StorageClass (also backs the in-cluster NFS server when enable_filestore_rwx is false). Use 'pd-standard' for lower-cost HDD storage."
+  validation {
+    condition     = contains(["pd-standard", "pd-balanced", "pd-ssd", "pd-extreme"], var.rwo_disk_type)
+    error_message = "rwo_disk_type must be one of [pd-standard, pd-balanced, pd-ssd, pd-extreme]"
+  }
+}
+
 variable "enable_filestore_rwx" {
   type        = bool
   default     = false
@@ -134,6 +151,7 @@ variable "default_outbound_proxy_allowed_domains" {
     EOT
   default = [
     ".googleapis.com",
+    ".pki.goog",
     ".gcr.io",
     ".pkg.dev",
     # https://docs.docker.com/desktop/setup/allow-list/
@@ -182,18 +200,40 @@ variable "create_public_zone" {
   description = "Create public DNS zone"
 }
 
-variable "request_certificate" {
+variable "gateway_tls_mode" {
   type        = string
   default     = "selfsigned"
   description = <<-EOT
-  Request a GCP Certificate Manager certificate (requires manual DNS validation for wildcards),
-  create a self-signed certificate,
-  or none (fully manage certificate yourself)
+  How to populate the gateway TLS secret in GCP Secret Manager (synced to gateway/gw-tls by External Secrets):
+  - "selfsigned": OpenTofu generates a self-signed wildcard certificate (for dev / nip.io)
+  - "lego": Deploys a CronJob on k8tre-dev-argocd using lego with Google Trust Services DNS-PERSIST-01
   EOT
   validation {
-    condition     = contains(["gcp", "selfsigned", "none"], var.request_certificate)
-    error_message = "Must be one of [gcp, selfsigned, none]"
+    condition     = contains(["selfsigned", "lego"], var.gateway_tls_mode)
+    error_message = "gateway_tls_mode must be 'selfsigned' or 'lego'"
   }
+}
+
+variable "lego_acme_email" {
+  type        = string
+  default     = ""
+  description = "Contact email for Google Trust Services ACME registration (required when gateway_tls_mode = 'lego')"
+}
+
+variable "lego_acme_server" {
+  type        = string
+  default     = "googletrust-staging"
+  description = "ACME server shortcode for lego ('googletrust-staging' for testing, 'googletrust' for production)"
+  validation {
+    condition     = contains(["googletrust-staging", "googletrust"], var.lego_acme_server)
+    error_message = "lego_acme_server must be 'googletrust-staging' or 'googletrust'"
+  }
+}
+
+variable "lego_cert_sync_image" {
+  type        = string
+  default     = "ghcr.io/manics/lego-cert-sync-image:0.0.2"
+  description = "Container image for the lego-cert-sync CronJob (used when gateway_tls_mode = 'lego')"
 }
 
 variable "k8tre_cluster_labels" {
