@@ -233,11 +233,31 @@ resource "google_compute_project_default_network_tier" "default" {
   depends_on = [google_project_service.required_apis]
 }
 
+# Static global external IP (PREMIUM tier) for K8TRE GKE Gateway.
+# Protected with prevent_destroy so `tofu destroy` cannot accidentally release the IP.
+#
+# To destroy and redeploy everything else while keeping this IP:
+#   1. Remove the IP from state before destroying:
+#        tofu state rm google_compute_global_address.gateway
+#   2. Destroy the rest of the infrastructure:
+#        tofu destroy
+#   3. Re-import the existing IP before re-applying (either uncomment the `import`
+#      block below or run `tofu import`):
+#        tofu import google_compute_global_address.gateway projects/<PROJECT_ID>/global/addresses/<NAME>-gateway-ip
+#
+# import {
+#   to = google_compute_global_address.gateway
+#   id = "projects/${var.google_project}/global/addresses/${var.name}-gateway-ip"
+# }
 resource "google_compute_global_address" "gateway" {
   name         = "${var.name}-gateway-ip"
   address_type = "EXTERNAL"
   ip_version   = "IPV4"
   description  = "Static global external IP (PREMIUM tier) for K8TRE GKE Gateway"
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   depends_on = [google_project_service.required_apis]
 }
