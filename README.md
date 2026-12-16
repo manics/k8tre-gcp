@@ -11,6 +11,7 @@ Deploy GCP infrastructure using Terraform to support [K8TRE](https://github.com/
 
 You must first create a GCS bucket to store the [Terraform state file](https://developer.hashicorp.com/terraform/language/state).
 Create an `overrides.tfvars` file:
+
 ```tf
 google_project = "GCP-PROJECT-NAME"
 ```
@@ -103,6 +104,18 @@ terraform apply -var-file=overrides.tfvars -var deployment_stage=3
 `terraform apply` displays the `gcloud container clusters get-credentials ...` commands to create kubeconfig files for the `k8tre-dev` and `k8tre-dev-argocd` clusters.
 
 For convenience you can run [`./argocd-portforward.sh`](argocd-portforward.sh) to start a port-forward to the ArgoCD web interface on `http://localhost:8080`.
+
+#### Changing access IPs
+
+Access to the GKE clusters is locked down to the IPs specified in `allowed_cidrs`.
+Terraform needs access to the cluster as part of it's planning step when you apply a change, so if you move to a new IP without first updating `allowed_cidrs` Terraform will fail.
+
+If this happens manually update the IPs in the Google Cloud Console:
+
+1. Go to `Kubernetes Engine > Clusters`
+2. Click on cluster `k8tre-dev`, go to the `Details` tab, `Control Plane Networking` section, click on the pencil✎ icon.
+3. Add an `Authorized networks` and `Save changes`
+4. Repeat for cluster `k8tre-dev-argocd`
 
 ### Linting
 
