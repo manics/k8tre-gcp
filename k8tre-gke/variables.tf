@@ -66,6 +66,12 @@ variable "k8s_version" {
   default     = "1.36"
 }
 
+variable "enable_oss_cilium" {
+  type        = bool
+  default     = false
+  description = "Use LEGACY_DATAPATH and taint nodes for self-managed OSS Cilium (required for CiliumNetworkPolicy / CiliumClusterwideNetworkPolicy CRDs)"
+}
+
 variable "k8s_api_cidrs" {
   type        = list(string)
   default     = ["127.0.0.1/8"]

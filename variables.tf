@@ -218,6 +218,12 @@ variable "k8tre_cluster_label_overrides" {
   description = "Additional labels merged with k8tre_cluster_labels and applied to K8TRE cluster"
 }
 
+variable "cilium_version" {
+  type        = string
+  default     = "1.20.4"
+  description = "OSS Cilium Helm chart version installed on the K8TRE workload cluster"
+}
+
 variable "argocd_version" {
   type        = string
   default     = "9.4.15"

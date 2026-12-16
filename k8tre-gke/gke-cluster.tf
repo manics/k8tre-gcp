@@ -17,9 +17,10 @@ resource "google_container_cluster" "primary" {
   network    = var.network
   subnetwork = var.subnetwork
 
-  # GKE Native Cilium CNI (Dataplane V2): provides eBPF dataplane, kube-proxy
-  # replacement, and CiliumNetworkPolicy support natively
-  datapath_provider = "ADVANCED_DATAPATH"
+  # Use LEGACY_DATAPATH when installing self-managed OSS Cilium (required for
+  # CiliumNetworkPolicy / CiliumClusterwideNetworkPolicy CRDs, which GKE Dataplane V2
+  # does not expose). Otherwise use GKE native Dataplane V2 (ADVANCED_DATAPATH).
+  datapath_provider = var.enable_oss_cilium ? "LEGACY_DATAPATH" : "ADVANCED_DATAPATH"
 
   # GKE Native Cloud DNS for cluster DNS resolution
   dns_config {
@@ -90,10 +91,13 @@ resource "google_container_cluster" "primary" {
       "STATEFULSET",
     ]
 
-    # GKE Native Hubble Relay & Dataplane V2 observability metrics
-    advanced_datapath_observability_config {
-      enable_metrics = true
-      enable_relay   = true
+    # GKE Native Hubble Relay & Dataplane V2 observability metrics (only valid with ADVANCED_DATAPATH)
+    dynamic "advanced_datapath_observability_config" {
+      for_each = var.enable_oss_cilium ? [] : [1]
+      content {
+        enable_metrics = true
+        enable_relay   = true
+      }
     }
   }
 
@@ -156,6 +160,16 @@ resource "google_container_node_pool" "primary_nodes" {
 
     workload_metadata_config {
       mode = "GKE_METADATA"
+    }
+
+    # Prevent workloads from scheduling before self-managed Cilium initializes the node
+    dynamic "taint" {
+      for_each = var.enable_oss_cilium ? [1] : []
+      content {
+        key    = "node.cilium.io/agent-not-ready"
+        value  = "true"
+        effect = "NO_EXECUTE"
+      }
     }
   }
 }

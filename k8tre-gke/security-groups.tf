@@ -34,3 +34,21 @@ resource "google_compute_firewall" "allow_iap_ssh" {
 
   target_tags = ["${var.cluster_name}-node"]
 }
+
+resource "google_compute_firewall" "allow_gcp_health_checks" {
+  name    = "${var.cluster_name}-allow-gcp-health-checks"
+  network = var.network
+
+  description = "Allow Google Cloud Load Balancer health check probes to worker nodes and pods"
+
+  allow {
+    protocol = "tcp"
+  }
+
+  source_ranges = [
+    "130.211.0.0/22",
+    "35.191.0.0/16",
+  ]
+
+  target_tags = ["${var.cluster_name}-node"]
+}

@@ -2,6 +2,54 @@
 
 
 ######################################################################
+# OSS Cilium CNI (required for CiliumNetworkPolicy / CiliumClusterwideNetworkPolicy CRDs)
+# https://docs.cilium.io/en/stable/installation/k8s-install-helm/
+
+resource "helm_release" "cilium" {
+  count = (var.deployment_stage >= 2) ? 1 : 0
+
+  name       = "cilium"
+  repository = "https://helm.cilium.io/"
+  chart      = "cilium"
+  version    = var.cilium_version
+  namespace  = "kube-system"
+
+  values = [
+    yamlencode({
+      nodeinit = {
+        enabled            = true
+        reconfigureKubelet = true
+        removeCbrBridge    = true
+      }
+      cni = {
+        binPath = "/home/kubernetes/bin"
+      }
+      gke = {
+        enabled = true
+      }
+      ipam = {
+        mode = "kubernetes"
+      }
+      ipv4NativeRoutingCIDR = local.gke_pods_cidr
+      # GKE's native Gateway API controller manages gke-l7-global-external-managed
+      gatewayAPI = {
+        enabled = false
+      }
+      hubble = {
+        relay = {
+          enabled = true
+        }
+      }
+    })
+  ]
+
+  depends_on = [module.k8tre-gke]
+
+  provider = helm.k8tre-dev
+}
+
+
+######################################################################
 # Standard storage classes required by K8TRE
 #
 # - rwo-default: ReadWriteOnce backed by GCE Persistent Disk (pd-balanced, CMEK encrypted)
@@ -73,7 +121,7 @@ resource "helm_release" "nfs_server_provisioner" {
     })
   ]
 
-  depends_on = [kubernetes_storage_class_v1.rwo-default, kubernetes_namespace_v1.nfs_provisioner]
+  depends_on = [helm_release.cilium, kubernetes_storage_class_v1.rwo-default, kubernetes_namespace_v1.nfs_provisioner]
 
   provider = helm.k8tre-dev
 }
@@ -333,8 +381,8 @@ resource "kubernetes_manifest" "argocd-root-app-of-apps" {
     )
   )
 
-  # This is a CRD, so ArgoCD must be deployed first
-  depends_on = [helm_release.argocd]
+  # This is a CRD, so ArgoCD and Cilium must be deployed first
+  depends_on = [helm_release.argocd, helm_release.cilium]
 
   provider = kubernetes.k8tre-dev-argocd
 }
