@@ -268,7 +268,10 @@ resource "google_compute_security_policy" "gateway_allowlist" {
   type        = "CLOUD_ARMOR"
 
   dynamic "rule" {
-    for_each = chunklist(local.allow_ips, 10)
+    for_each = chunklist(
+      distinct(concat(local.allow_ips, [for a in google_compute_address.nat : "${a.address}/32"])),
+      10
+    )
     content {
       action      = "allow"
       priority    = 1000 + rule.key

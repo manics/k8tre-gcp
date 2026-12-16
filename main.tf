@@ -76,12 +76,21 @@ resource "google_compute_router" "router" {
   network = google_compute_network.vpc.id
 }
 
+resource "google_compute_address" "nat" {
+  count        = (!var.require_outbound_proxy || !contains(var.outbound_proxy_cidrs, "0.0.0.0/0")) ? 1 : 0
+  name         = "${var.name}-nat-ip"
+  region       = var.region
+  address_type = "EXTERNAL"
+  description  = "Static external IP for Cloud NAT (allowlisted in Cloud Armor for pod-to-Gateway traffic)"
+}
+
 resource "google_compute_router_nat" "nat" {
   count                              = (!var.require_outbound_proxy || !contains(var.outbound_proxy_cidrs, "0.0.0.0/0")) ? 1 : 0
   name                               = "${var.name}-nat"
   router                             = google_compute_router.router.name
   region                             = var.region
-  nat_ip_allocate_option             = "AUTO_ONLY"
+  nat_ip_allocate_option             = "MANUAL_ONLY"
+  nat_ips                            = [google_compute_address.nat[0].self_link]
   source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
 }
 
