@@ -33,16 +33,6 @@ output "k8tre_gke_access_service_account" {
   value       = module.k8tre-gke.gke_access_service_account
 }
 
-output "external_dns_service_account_email" {
-  description = "External DNS Workload Identity Google Service Account email"
-  value       = module.k8tre-gke.external_dns_service_account_email
-}
-
-output "external_secrets_service_account_email" {
-  description = "External Secrets Workload Identity Google Service Account email"
-  value       = module.k8tre-gke.external_secrets_service_account_email
-}
-
 output "gcs_fuse_service_account_email" {
   description = "GCS Fuse Workload Identity Google Service Account email"
   value       = module.k8tre-gke.gcs_fuse_service_account_email
