@@ -225,6 +225,14 @@ module "certificate" {
   depends_on = [google_project_service.required_apis]
 }
 
+# GKE Global External Application Load Balancer (gke-l7-global-external-managed)
+# creates Global Forwarding Rules using the project default network tier, which must be PREMIUM.
+resource "google_compute_project_default_network_tier" "default" {
+  network_tier = "PREMIUM"
+
+  depends_on = [google_project_service.required_apis]
+}
+
 resource "google_compute_global_address" "gateway" {
   name         = "${var.name}-gateway-ip"
   address_type = "EXTERNAL"
