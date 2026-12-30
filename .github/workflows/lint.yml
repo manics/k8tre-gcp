@@ -8,12 +8,12 @@ permissions:
 
 jobs:
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     env:
-      OPENTOFU_VERSION: 1.13.13
-      TERRAFORM_DOCS_VERSION: 0.24.0
-      TFLINT_VERSION: 0.63.1
+      OPENTOFU_VERSION: 1.13.14
+      TERRAFORM_DOCS_VERSION: 0.25.1
+      TFLINT_VERSION: 0.66.0
 
     steps:
       - name: Checkout
@@ -22,17 +22,17 @@ jobs:
           persist-credentials: false
 
       # Needed for Prettier
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
 
       - name: Install OpenTofu
-        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: ${{ env.OPENTOFU_VERSION }}
 
       - name: Setup TFLint
-        uses: terraform-linters/setup-tflint@b480b8fcdaa6f2c577f8e4fa799e89e756bb7c93 # v6.2.2
+        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
           # https://github.com/terraform-linters/tflint/tags
           tflint_version: v${{ env.TFLINT_VERSION }}
@@ -45,7 +45,7 @@ jobs:
             tar -zx -C "/$HOME/.local/bin" terraform-docs
 
       - name: Run prek (pre-commit)
-        uses: j178/prek-action@e98a699c41eb69ab013a45817a0406469a748f8d # v2.0.5
+        uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
 
       - name: Validate OpenTofu
         run: |
